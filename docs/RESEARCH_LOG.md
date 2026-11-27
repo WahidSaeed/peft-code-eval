@@ -1861,6 +1861,50 @@ Bugs in this dataset are small edits, so CodeBLEU is high even with no repair. *
 - **Timing:** fixing the plan before most adapter scores arrive keeps every comparison pre-specified. Card A is not affected (analysis on saved files only).
 - **Next:** discuss with the user; if agreed, write `analysis/generate_tables.py` and run it on the M0 and M4 scores already in S3.
 
+### 114. Card A: disk full, relaunched on a new instance (host mapping); M5, M6, M5_s43 and `_final` results ✅ (results, incident) ⚠️ warning filter ineffective
+**2026-11-27.**
+
+- **Incident:** at 21:14 UTC card A's 150 GB root disk was 100% full (16 GB free on 11-25). Cause: `results/card_job.log` had grown to **95.8 GB**, almost all of it the line `MatMul8bitLt: inputs will be cast from torch.bfloat16 to float16 during quantization`, repeated on every 8-bit forward pass. Card A ran `017b71a`, before the filter of #105. With 0 bytes free, remote commands (SSM) could no longer run, and the running M5_s44 HumanEval-Java generation could not have saved its predictions.
+- **Recovery (user-approved):** the full log was archived unchanged in the results bucket; instance `i-016b4b838a3e6b1a4` was terminated (~22:30 UTC); the bucket's copy of the log was replaced by a short placeholder so the restore step would not download it again; card A was relaunched from `5c46518`. The only `src/`/`scripts/` change since `017b71a` is the warning filter in `src/trainer.py`, which changes no output. The relaunch resumes from S3: `run_matrix.sh` skips trained adapters and `evaluate_all.sh` skips finished prediction and score files. Checked before relying on the skip: M5_s44 Megadiff (1,000 lines) and HumanEvalFix-Java (164) prediction files are complete.
+- **Lost:** the unfinished M5_s44 HumanEval-Java T = 0.2 generation (started ~14:10 UTC, ~7 GPU-h). It is rerun from the start with the same settings and seed (`set_seed(42)` at the start of every generation run), so the result is the run it would have been. **Card A now ends ≈ 2026-11-30 / 12-01.**
+- **Host mapping** (for the resource measurements, RQ2–RQ3; same instance type g5.xlarge, NVIDIA A10G, region eu-central-1):
+
+  | Host (status `host=`) | Instance | AZ | Commit | Period (UTC) | Runs on this card |
+  |---|---|---|---|---|---|
+  | `ip-172-31-37-64` | `i-016b4b838a3e6b1a4` | eu-central-1b | `017b71a` | 2026-11-12 15:11 → 11-27 ~22:30 | All training (M4, M5, M6, M5_s43, M5_s44); evaluation of M0, M4, M5, M6, M5_s43 (all variants); M5_s44 Megadiff and HumanEvalFix-Java T = 0.2 |
+  | `ip-172-31-11-198` | `i-00516fe8dc9879976` | eu-central-1c | `5c46518` | 2026-11-27 22:08 → end | M5_s44: HumanEval-Java T = 0.2, unit tests, `_t08`, `_nodesc`, `_final` (if best epoch ≠ 3) |
+
+  Each run measures its own time, VRAM and energy from start to end, so no run mixes two GPUs. Physical cards of the same model can differ by a few percent in speed and energy: compare resource figures mainly between primary cells, report the seed spread, and name the instance per run (threat to validity). Card B will be a third instance in any case.
+- ⚠️ **The #105 warning filter does not work during evaluation.** On the new instance the log still fills with the same line: 35,294 of the last ~3 MB of lines, ~27 MB in the first ~10 minutes of evaluation (~4 GB/day). With 50 GB free and ~3 days left, card A is safe. The printed line has no `UserWarning:` prefix, so the message may not go through Python's `warnings` module at all; cause not yet investigated. Card B has no 8-bit cells (4-bit and 16-bit only), so this line should not appear there, but the log size must be checked early on card B.
+- **Results since #111 (pass@1 / pass@10, %; best epoch = 1 for every cell, so the primary run is epoch 1 and `_final` is epoch 3):**
+
+  | Run | HumanEvalFix-Java | HumanEval-Java |
+  |---|---|---|
+  | M0, T = 0.2 | 52.41 / 72.21 | 63.87 / 82.78 |
+  | M0_t08 (pass@10 source) | 50.49 / 77.95 | 59.66 / 85.97 |
+  | M4_final | 55.43 / 60.84 | 57.82 / 65.03 |
+  | M5 (seed 42) | 56.28 / 61.95 | 62.24 / 71.11 |
+  | M5_t08 | 51.01 / 78.70 | 57.45 / 82.51 |
+  | M5_nodesc | — | 48.22 / 56.75 |
+  | M5_final | 53.35 / 56.95 | 57.88 / 65.98 |
+  | M6 | 54.88 / 62.34 | 62.09 / 71.23 |
+  | M6_t08 | 49.82 / 74.90 | 56.29 / 84.32 |
+  | M6_nodesc | — | 47.33 / 55.47 |
+  | M6_final | 50.34 / 55.37 | 55.86 / 63.02 |
+  | M5_s43 | 51.43 / 61.11 | 54.11 / 63.84 |
+  | M5_s43_t08 | 49.30 / 75.67 | 50.80 / 80.37 |
+  | M5_s43_nodesc | — | 42.88 / 50.92 |
+  | M5_s43_final | 56.43 / 59.32 | 56.66 / 64.51 |
+
+  Megadiff (greedy, EM % / CodeBLEU): M0 3.2 / 0.741; M4 8.5 / 0.871; M4_final 10.0 / 0.862; M5 8.5 / 0.870; M5_final 9.1 / 0.858; M6 8.8 / 0.870; M6_final 9.5 / 0.861; M5_s43 8.2 / 0.872; M5_s43_final 10.6 / 0.862; M5_s44 8.4 / 0.870.
+- **Observations (descriptive; no tests until the #113 plan is agreed):**
+  1. **Seed spread is large on pass@1:** M5 seed 43 is 4.9 pp (HumanEvalFix-Java) and 8.1 pp (HumanEval-Java) below seed 42 with the same configuration, more than the spread between ranks r = 8/16/32 at epoch 1 (≤ 1.4 pp). On the primary pass@10 (T = 0.8) the seed gap is 2–3 pp. Seed 44 will show which seed is the outlier.
+  2. **Rank (8-bit, epoch 1):** M4, M5, M6 within ~1.4 pp on pass@1 and within ~4 pp on pass@10 (T = 0.8); no rank effect visible beyond seed noise so far.
+  3. **vs M0:** Megadiff EM higher for every adapter (8.2–10.6% vs 3.2%); HumanEvalFix-Java pass@1 slightly higher for seed 42 cells (+2.5 to +3.9 pp) but not for seed 43 (−1.0); HumanEval-Java pass@1 lower (−1.6 to −9.8 pp); pass@10 at T = 0.8 lower than M0 on both benchmarks (−1.6 to −5.6 pp; M4 from #111), except M5 seed 42 on HumanEvalFix-Java (+0.8).
+  4. **Epoch 3 vs epoch 1 is not consistent:** epoch 3 is worse for M5 seed 42 and M6 on both benchmarks, but **better** for M5 seed 43 (+5.0 pp HumanEvalFix-Java, +2.6 pp HumanEval-Java); Megadiff EM is higher at epoch 3 in every cell. Lowest validation loss and test-based scores do not always agree. Input for #113; the #91 rule is unchanged.
+  5. **No description** costs the fine-tuned models 11.2–14.8 pp on HumanEval-Java pass@1 (M5 14.0, M6 14.8, M5_s43 11.2; M0: 19.5 pp), consistent with #93.
+- **Next:** confirm card A finishes M5_s44 (≈ 11-30 / 12-01), verify S3, terminate the instance; find out why the warning filter has no effect; #113 discussion (now including observations 1 and 4); card B launch decision (#26).
+
 ---
 
 ## Open decisions (❓) — to resolve with the user
@@ -1888,6 +1932,7 @@ Bugs in this dataset are small edits, so CodeBLEU is high even with no repair. *
 24. ~~Changed vs copied validation loss~~ → added to the official runs (#95).
 16. Reproduce Lee et al. (IST 2026)? Full retraining not recommended; inference-only check if the authors share an adapter, otherwise related work only (#78). Adapter request sent 2026-10-27, awaiting reply ⏳. ❓
 25. ~~Generation chunk size for the official evaluation~~ → chunks of 5 for all models (#101).
-26. Card B launch date (4-bit and 16-bit cells): not launched; card A ends ≈ 1 Dec (#109). ❓
+26. Card B launch date (4-bit and 16-bit cells): not launched; card A ends ≈ 1 Dec (#109); card A relaunched after a full disk, still ≈ 11-30 / 12-01 (#114). ❓
+29. Why the #105 warning filter has no effect during 8-bit evaluation; fix before any further 8-bit run, check log size early on card B (#114). ❓
 27. Statistics plan (paired tests, confidence intervals) and the unchanged-output / exact-fix rates as reported metrics (#108); full proposal in #113, discussion planned for 2026-11-19. ❓
 28. ~~Trailing `}!` in fine-tuned outputs~~ → scored strictly as faulty output (compile error); no re-scoring (#112).
