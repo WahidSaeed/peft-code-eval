@@ -1905,6 +1905,39 @@ Bugs in this dataset are small edits, so CodeBLEU is high even with no repair. *
   5. **No description** costs the fine-tuned models 11.2–14.8 pp on HumanEval-Java pass@1 (M5 14.0, M6 14.8, M5_s43 11.2; M0: 19.5 pp), consistent with #93.
 - **Next:** confirm card A finishes M5_s44 (≈ 11-30 / 12-01), verify S3, terminate the instance; find out why the warning filter has no effect; #113 discussion (now including observations 1 and 4); card B launch decision (#26).
 
+### 115. Card A finished: M5 seed 44 results, seed spread of M5, all 8-bit cells complete ✅ (results)
+**2026-11-30.**
+
+- **Status:** card A wrote its DONE marker at 2026-11-30 00:43 UTC (host `ip-172-31-11-198`, commit `5c46518`). Checked in S3 before termination: 51 prediction files, all complete (Megadiff 1,000 lines, HumanEvalFix-Java 164, HumanEval-Java 163); 23 score files; adapters for epochs 1–3 and `best_epoch.json` (epoch 1) for M4, M5, M6, M5_s43, M5_s44. Instance `i-00516fe8dc9879976` terminated on 2026-11-30 (user-approved). Results, epoch adapters, run configs, validation-loss splits and training logs (8-bit warning lines removed) also copied off AWS; optimizer checkpoints and the full job log stay in the bucket only.
+- **Card A is complete:** M0 and all 8-bit cells (M4, M5, M6; M5 with seeds 42/43/44), each with T = 0.2, T = 0.8 (`_t08`), no-description (`_nodesc`) and epoch-3 (`_final`) runs.
+- **M5 seed 44 (pass@1 / pass@10, %):**
+
+  | Run | HumanEvalFix-Java | HumanEval-Java |
+  |---|---|---|
+  | M5_s44 (epoch 1, T = 0.2) | 54.54 / 61.91 | 60.12 / 68.95 |
+  | M5_s44_t08 (pass@10 source) | 50.06 / 78.62 | 54.97 / 81.91 |
+  | M5_s44_nodesc | — | 44.79 / 54.39 |
+  | M5_s44_final (epoch 3) | 57.74 / 62.88 | 58.22 / 65.89 |
+
+  Megadiff (greedy, EM % / CodeBLEU): M5_s44 8.4 / 0.870; M5_s44_final 10.0 / 0.862.
+- **M5 seed spread (seeds 42 / 43 / 44, mean ± SD, %):**
+
+  | Measure | HumanEvalFix-Java | HumanEval-Java |
+  |---|---|---|
+  | pass@1, T = 0.2 (epoch 1) | 56.28 / 51.43 / 54.54 → 54.08 ± 2.46 | 62.24 / 54.11 / 60.12 → 58.82 ± 4.22 |
+  | pass@10, T = 0.8 (epoch 1) | 78.70 / 75.67 / 78.62 → 77.66 ± 1.73 | 82.51 / 80.37 / 81.91 → 81.60 ± 1.10 |
+  | pass@1, no description | — | 48.22 / 42.88 / 44.79 → 45.30 ± 2.71 |
+  | pass@1, epoch 3 (`_final`) | 53.35 / 56.43 / 57.74 → 55.84 ± 2.25 | 57.88 / 56.66 / 58.22 → 57.59 ± 0.82 |
+  | Megadiff EM, epoch 1 | 8.5 / 8.2 / 8.4 | |
+
+- **Observations (descriptive; no tests until the #113 plan is agreed):**
+  1. **Seed 43 is the low seed:** seed 44 lies between seeds 42 and 43, closer to 42. The pass@1 seed SD (2.5 pp HumanEvalFix-Java, 4.2 pp HumanEval-Java) is larger than the spread between ranks r = 8/16/32 at epoch 1 (M4 55.91 / M5 56.28 / M6 54.88 and 61.01 / 62.24 / 62.09). So no rank effect at 8 bits can be claimed from these runs; the pass@10 (T = 0.8) seed SD is smaller (1.1–1.7 pp).
+  2. **vs M0 (52.41 / 63.87 pass@1; 77.95 / 85.97 pass@10):** the M5 seed mean is +1.7 pp on HumanEvalFix-Java pass@1 (within one seed SD) and −5.1 pp on HumanEval-Java pass@1; pass@10 is −0.3 pp and −4.4 pp. Megadiff EM is higher for every adapter (8.2–10.6% vs 3.2%).
+  3. **Epoch 3 vs epoch 1 (now with seed 44):** epoch 3 has higher HumanEvalFix-Java pass@1 for seeds 43 and 44 (+5.0, +3.2 pp) and lower for seed 42 (−2.9); on HumanEval-Java it is lower for seeds 42 and 44 (−4.4, −1.9) and higher for seed 43 (+2.6). On the M5 mean, epoch 3 is +1.8 pp (HumanEvalFix-Java) and −1.2 pp (HumanEval-Java) on pass@1, with much lower pass@10 at T = 0.2 (less diverse samples). Megadiff EM is higher at epoch 3 in all cells. The #91 rule (lowest validation loss) is unchanged; this is input for #113.
+  4. **No description** costs M5_s44 15.3 pp of HumanEval-Java pass@1 (seed mean: 13.5 pp; M0: 19.5 pp), consistent with #93 and #114.
+- ⚠️ **Job log:** `card_job.log` ended at 17.9 GB on the relaunched instance (the #105 filter still has no effect in evaluation, open decision 29); disk use at the end 113 of 146 GB, no impact on results.
+- **Next:** #113 statistics discussion (now with three seeds for M5); open decision 29 before any further 8-bit run; card B launch decision (#26: 4-bit and 16-bit cells, ≈ 450 GPU-h).
+
 ---
 
 ## Open decisions (❓) — to resolve with the user
@@ -1932,7 +1965,7 @@ Bugs in this dataset are small edits, so CodeBLEU is high even with no repair. *
 24. ~~Changed vs copied validation loss~~ → added to the official runs (#95).
 16. Reproduce Lee et al. (IST 2026)? Full retraining not recommended; inference-only check if the authors share an adapter, otherwise related work only (#78). Adapter request sent 2026-10-27, awaiting reply ⏳. ❓
 25. ~~Generation chunk size for the official evaluation~~ → chunks of 5 for all models (#101).
-26. Card B launch date (4-bit and 16-bit cells): not launched; card A ends ≈ 1 Dec (#109); card A relaunched after a full disk, still ≈ 11-30 / 12-01 (#114). ❓
+26. Card B launch date (4-bit and 16-bit cells): not launched; card A ends ≈ 1 Dec (#109); card A relaunched after a full disk, still ≈ 11-30 / 12-01 (#114); card A finished 2026-11-30 and terminated (#115). ❓
 29. Why the #105 warning filter has no effect during 8-bit evaluation; fix before any further 8-bit run, check log size early on card B (#114). ❓
 27. Statistics plan (paired tests, confidence intervals) and the unchanged-output / exact-fix rates as reported metrics (#108); full proposal in #113, discussion planned for 2026-11-19. ❓
 28. ~~Trailing `}!` in fine-tuned outputs~~ → scored strictly as faulty output (compile error); no re-scoring (#112).
