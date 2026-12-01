@@ -1938,6 +1938,27 @@ Bugs in this dataset are small edits, so CodeBLEU is high even with no repair. *
 - ⚠️ **Job log:** `card_job.log` ended at 17.9 GB on the relaunched instance (the #105 filter still has no effect in evaluation, open decision 29); disk use at the end 113 of 146 GB, no impact on results.
 - **Next:** #113 statistics discussion (now with three seeds for M5); open decision 29 before any further 8-bit run; card B launch decision (#26: 4-bit and 16-bit cells, ≈ 450 GPU-h).
 
+### 116. Statistics plan (#113) checked on card A data: task-only tests are overconfident; revised proposal ❓ (discussion; nothing decided)
+**2026-11-30 / 12-01.** Discussion of open decision 27 started. Before discussing, the #113 proposal was tested on the card A per-sample scores (script `analysis/diagnostics/seed_task_bootstrap_check.py`, 4,000 bootstrap draws, per-task pass rate out of 20 samples, T = 0.2, epoch 1).
+
+- **Finding 1, a flaw in #113:** a paired bootstrap (or Wilcoxon) over tasks only treats each adapter as fixed and ignores training-seed variance. Test: M5 seed 42 vs M5 seed 43, the **same configuration**, gives +4.8 pp on HumanEvalFix-Java (95% CI [+2.2, +7.8]) and +8.1 pp on HumanEval-Java ([+4.5, +12.0]). The task-only method calls two seeds of one configuration "significantly different", so it would also call seed luck a bit-width or rank effect.
+- **Finding 2, results so far with seed variance included** (M5 three-seed mean vs M0, resampling seeds and tasks): HumanEvalFix-Java pass@1 +1.7 pp [−4.5, +7.7]; HumanEval-Java pass@1 −5.0 pp [−12.1, +1.5]. Neither is established; the earlier verbal summary "HumanEval-Java negative" is corrected to "probably negative, not shown". The only clear effect so far is Megadiff EM (3.2% → 8.2–10.6% for every adapter).
+- **Finding 3, sensitivity:** single-adapter vs M0 task-bootstrap CIs are 10.6–12.3 pp wide (per adapter: HumanEvalFix-Java M4 +3.5 [−1.9, +8.7], M5 +3.9 [−1.6, +9.3], M6 +2.5 [−3.1, +7.9], M5_s43 −1.0 [−6.6, +5.1], M5_s44 +2.1 [−3.2, +7.6]; HumanEval-Java M4 −2.9 [−8.4, +2.5], M5 −1.6 [−7.3, +3.8], M6 −1.8 [−7.9, +4.2], M5_s43 −9.8 [−15.5, −3.9], M5_s44 −3.7 [−10.0, +2.4]). Three-seed means with seed variance are wider. Differences below ≈ 6–7 pp are not detectable; published QLoRA-vs-LoRA gaps are often 1–3 pp, so "no detectable difference" is a likely card B outcome and must be reportable properly. 64–77 tasks per benchmark are tied between M0 and M5 (both 0/20 or both 20/20) and carry no information for rank tests.
+- **Revised proposal (assistant), for discussion:**
+
+  | # | Point | Proposal |
+  |---|---|---|
+  | D1 | Uncertainty | Hierarchical bootstrap over seeds and tasks wherever 3 seeds exist (M2, M5, M8); no task-only tests between adapters |
+  | D2 | Single-seed cells (r = 8, 32; rank effect) | Widen CIs with the seed SD pooled from the three r = 16 cells (6 df); assumption of similar seed noise stated as a threat |
+  | D3 | Primary endpoint | pass@1 on HumanEvalFix-Java and HumanEval-Java, Holm over the two; pass@10, EM, CodeBLEU, epoch 3 secondary (CIs only) |
+  | D4 | "No difference" | Report the CI and the minimum detectable effect (≈ 6–7 pp), no formal equivalence test; alternative: fix a margin now (e.g. ±5 pp) knowing it will rarely be met. **User's call** |
+  | D5 | Tests | Drop Wilcoxon (same flaw, many ties); keep McNemar only for single-adapter EM vs M0; optional Vargha–Delaney A12 |
+  | D6 | Timing | Plan fixed after the 8-bit results, before card B; stated openly in the thesis |
+  | D7 | Descriptive measures (#113 Part B) | Keep: unchanged-bug rate, exact-fix rate, distinct outputs per task, faulty output (`}!`) |
+  | D8 | Resource metrics (RQ2–RQ4) | Mean ± SD over seeds, instance named per run, no tests; Pareto "dominated" only if the pass@1 CI is clearly worse |
+
+- **Status:** the user has not decided any point yet; D1/D2 (can the bit-width question be answered honestly) and D4 are the main open choices. Assistant recommendation: do not launch card B before the plan is agreed, so that the bit-width comparison stays pre-specified.
+
 ---
 
 ## Open decisions (❓) — to resolve with the user
@@ -1967,5 +1988,5 @@ Bugs in this dataset are small edits, so CodeBLEU is high even with no repair. *
 25. ~~Generation chunk size for the official evaluation~~ → chunks of 5 for all models (#101).
 26. Card B launch date (4-bit and 16-bit cells): not launched; card A ends ≈ 1 Dec (#109); card A relaunched after a full disk, still ≈ 11-30 / 12-01 (#114); card A finished 2026-11-30 and terminated (#115). ❓
 29. Why the #105 warning filter has no effect during 8-bit evaluation; fix before any further 8-bit run, check log size early on card B (#114). ❓
-27. Statistics plan (paired tests, confidence intervals) and the unchanged-output / exact-fix rates as reported metrics (#108); full proposal in #113, discussion planned for 2026-11-19. ❓
+27. Statistics plan (paired tests, confidence intervals) and the unchanged-output / exact-fix rates as reported metrics (#108); full proposal in #113, discussion planned for 2026-11-19; tested on card A data: task-only tests are overconfident, revised proposal D1–D8 in #116, discussion started 2026-11-30, nothing decided. ❓
 28. ~~Trailing `}!` in fine-tuned outputs~~ → scored strictly as faulty output (compile error); no re-scoring (#112).
